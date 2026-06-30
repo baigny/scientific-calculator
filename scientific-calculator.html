@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Scientific Calculator</title>
+<style>
+  :root{
+    --bg:#0e1117;
+    --panel:#161b24;
+    --display:#0b0e14;
+    --num:#1f2630;
+    --num-h:#2a323e;
+    --fn:#1a2533;
+    --fn-h:#22344a;
+    --fn-text:#6fb7ff;
+    --op:#2a2333;
+    --op-h:#3a2f47;
+    --op-text:#d6a3ff;
+    --accent:#10b981;
+    --accent-h:#0fcf93;
+    --text:#e8edf4;
+    --muted:#7d8795;
+    --line:#222a35;
+  }
+  *{box-sizing:border-box;font-family:"SF Mono",ui-monospace,"JetBrains Mono",Menlo,Consolas,monospace}
+  html,body{margin:0;height:100%}
+  body{
+    background:radial-gradient(1200px 600px at 50% -10%,#16202c,var(--bg));
+    color:var(--text);
+    display:flex;align-items:center;justify-content:center;padding:18px;
+  }
+  .calc{
+    width:100%;max-width:560px;background:var(--panel);
+    border:1px solid var(--line);border-radius:22px;padding:16px;
+    box-shadow:0 24px 60px rgba(0,0,0,.5);
+  }
+  .display{
+    position:relative;background:var(--display);border:1px solid var(--line);
+    border-radius:16px;padding:16px 18px;min-height:118px;
+    display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;
+  }
+  .hist-btn{
+    position:absolute;top:12px;left:14px;background:none;border:none;color:var(--muted);
+    cursor:pointer;font-size:18px;line-height:1;padding:4px;border-radius:8px;
+  }
+  .hist-btn:hover{color:var(--text);background:#ffffff10}
+  .expr{
+    color:var(--muted);font-size:18px;min-height:24px;text-align:right;
+    white-space:nowrap;overflow-x:auto;letter-spacing:.5px;
+  }
+  .result{
+    font-size:44px;font-weight:600;text-align:right;margin-top:6px;
+    white-space:nowrap;overflow-x:auto;letter-spacing:1px;
+  }
+  .result.error{color:#ff6b6b;font-size:24px}
+  .keys{
+    display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin-top:14px;
+  }
+  button.key{
+    border:none;border-radius:14px;padding:0;height:54px;font-size:18px;
+    color:var(--text);cursor:pointer;transition:background .12s,transform .04s;
+    user-select:none;
+  }
+  button.key:active{transform:scale(.96)}
+  .num{background:var(--num)}
+  .num:hover{background:var(--num-h)}
+  .fn{background:var(--fn);color:var(--fn-text);font-size:16px}
+  .fn:hover{background:var(--fn-h)}
+  .op{background:var(--op);color:var(--op-text);font-size:20px}
+  .op:hover{background:var(--op-h)}
+  .span2{grid-column:span 2}
+  .toggle{
+    background:var(--fn);display:flex;align-items:center;justify-content:center;gap:8px;
+    font-size:15px;color:var(--muted);
+  }
+  .toggle .on{color:var(--accent);font-weight:700}
+  .toggle .sep{color:var(--line)}
+  .equals{background:var(--accent);color:#06281d;font-weight:700;font-size:22px}
+  .equals:hover{background:var(--accent-h)}
+  .inv-active{outline:2px solid var(--accent);outline-offset:-2px}
+  /* history panel */
+  .history{
+    margin-top:10px;border:1px solid var(--line);border-radius:14px;background:var(--display);
+    max-height:0;overflow:hidden;transition:max-height .25s ease;
+  }
+  .history.open{max-height:240px;overflow-y:auto}
+  .history .row{
+    display:flex;align-items:center;flex-wrap:wrap;gap:8px;
+    padding:10px 14px;border-bottom:1px solid var(--line);
+  }
+  .history .chip{
+    border:1px solid var(--line);border-radius:10px;padding:6px 12px;
+    cursor:pointer;font-size:16px;background:#ffffff06;transition:background .12s,border-color .12s;
+    white-space:nowrap;
+  }
+  .history .chip.e{color:var(--text)}
+  .history .chip.e:hover{background:#ffffff10;border-color:var(--fn-text)}
+  .history .chip.r{color:var(--accent);font-weight:600}
+  .history .chip.r:hover{background:#10b9811a;border-color:var(--accent)}
+  .history .eq{color:var(--muted);font-size:16px;padding:0 2px}
+  .history .empty{padding:14px;color:var(--muted);text-align:center;font-size:13px}
+  .history .clear{
+    width:100%;background:none;border:none;color:#ff6b6b;padding:10px;cursor:pointer;font-size:13px;
+  }
+</style>
+</head>
+<body>
+  <div class="calc">
+    <div class="display">
+      <button class="hist-btn" id="histToggle" title="History">↺</button>
+      <div class="expr" id="expr"></div>
+      <div class="result" id="result">0</div>
+    </div>
+
+    <div class="history" id="history">
+      <div class="empty">No history yet</div>
+    </div>
+
+    <div class="keys" id="keys"></div>
+  </div>
+
+<script type="module">
+  // ---------- state ----------
+  const state = {
+    tokens: [],      // {disp, val}
+    deg: true,
+    inv: false,
+    ans: 0,
+    history: [],
+    justEvaluated: false,
+  };
+
+  const $expr = document.getElementById('expr');
+  const $result = document.getElementById('result');
+  const $keys = document.getElementById('keys');
+  const $history = document.getElementById('history');
+
+  // ---------- key definitions ----------
+  // type: num | fn | op | special
+  const layout = [
+    { id:'mode', cls:'toggle span2', type:'special' },
+    { disp:'x!', val:'!', cls:'fn', type:'append' },
+    { disp:'(', val:'(', cls:'fn', type:'append' },
+    { disp:')', val:')', cls:'fn', type:'append' },
+    { disp:'%', val:'%', cls:'fn', type:'append' },
+    { disp:'AC', cls:'fn', type:'clear' },
+
+    { disp:'Inv', cls:'fn', type:'inv' },
+    { disp:'sin', invDisp:'sin⁻¹', val:'sin(', invVal:'asin(', cls:'fn', type:'append' },
+    { disp:'ln', invDisp:'eˣ', val:'ln(', invVal:'exp(', cls:'fn', type:'append' },
+    { disp:'7', val:'7', cls:'num', type:'append' },
+    { disp:'8', val:'8', cls:'num', type:'append' },
+    { disp:'9', val:'9', cls:'num', type:'append' },
+    { disp:'÷', val:'/', cls:'op', type:'append' },
+
+    { disp:'π', val:'PI', cls:'fn', type:'append' },
+    { disp:'cos', invDisp:'cos⁻¹', val:'cos(', invVal:'acos(', cls:'fn', type:'append' },
+    { disp:'log', invDisp:'10ˣ', val:'log(', invVal:'tpow(', cls:'fn', type:'append' },
+    { disp:'4', val:'4', cls:'num', type:'append' },
+    { disp:'5', val:'5', cls:'num', type:'append' },
+    { disp:'6', val:'6', cls:'num', type:'append' },
+    { disp:'×', val:'*', cls:'op', type:'append' },
+
+    { disp:'e', val:'E', cls:'fn', type:'append' },
+    { disp:'tan', invDisp:'tan⁻¹', val:'tan(', invVal:'atan(', cls:'fn', type:'append' },
+    { disp:'√', invDisp:'x²', val:'sqrt(', invVal:'sqr(', cls:'fn', type:'append' },
+    { disp:'1', val:'1', cls:'num', type:'append' },
+    { disp:'2', val:'2', cls:'num', type:'append' },
+    { disp:'3', val:'3', cls:'num', type:'append' },
+    { disp:'−', val:'-', cls:'op', type:'append' },
+
+    { disp:'Ans', cls:'fn', type:'ans' },
+    { disp:'EXP', val:'e', cls:'fn', type:'append' },   // scientific exponent (1e3)
+    { disp:'xʸ', invDisp:'∛', val:'^', invVal:'cbrt(', cls:'fn', type:'append' },
+    { disp:'0', val:'0', cls:'num', type:'append' },
+    { disp:'.', val:'.', cls:'num', type:'append' },
+    { disp:'=', cls:'equals', type:'equals' },
+    { disp:'+', val:'+', cls:'op', type:'append' },
+  ];
+
+  // ---------- build buttons ----------
+  layout.forEach(k=>{
+    const b = document.createElement('button');
+    b.className = 'key ' + (k.cls||'');
+    if(k.type==='special'){ // deg/rad toggle
+      b.innerHTML = `<span class="on" data-deg>Deg</span><span class="sep">|</span><span data-rad>Rad</span>`;
+      b.addEventListener('click',()=>toggleDegRad(b));
+    } else {
+      b.textContent = k.disp;
+      if(k.type==='inv') b.dataset.inv='1';
+      b.addEventListener('click',()=>handleKey(k,b));
+    }
+    b._def = k;
+    $keys.appendChild(b);
+  });
+
+  function toggleDegRad(btn){
+    state.deg = !state.deg;
+    btn.querySelector('[data-deg]').classList.toggle('on', state.deg);
+    btn.querySelector('[data-rad]').classList.toggle('on', !state.deg);
+    live();
+  }
+
+  function handleKey(k,btn){
+    switch(k.type){
+      case 'append': {
+        const useInv = state.inv && k.invVal;
+        inputToken(useInv ? k.invDisp : k.disp, useInv ? k.invVal : k.val);
+        if(state.inv && k.invVal){ state.inv=false; refreshInv(); }
+        break;
+      }
+      case 'clear': clearAll(); break;
+      case 'inv': state.inv=!state.inv; refreshInv(); break;
+      case 'ans': inputToken('Ans','('+state.ans+')'); break;
+      case 'equals': evaluate(true); break;
+    }
+  }
+
+  function refreshInv(){
+    // toggle button highlight + relabel reversible function keys
+    [...$keys.children].forEach(b=>{
+      const d=b._def;
+      if(!d) return;
+      if(d.type==='inv') b.classList.toggle('inv-active', state.inv);
+      if(d.invDisp) b.textContent = state.inv ? d.invDisp : d.disp;
+    });
+  }
+
+  function push(disp,val){ state.tokens.push({disp,val}); render(); }
+
+  // Entry point for any user-entered token. Handles the "fresh start vs continue"
+  // behavior right after pressing "=".
+  function inputToken(disp,val){
+    if(state.justEvaluated){
+      const continues = /^[+\-*/^]$/.test(val) || val==='!' || val==='%';
+      if(!continues) state.tokens=[];   // a value after "=" starts a new calculation
+      state.justEvaluated=false;
+    }
+    push(disp,val);
+  }
+
+  function clearAll(){ state.tokens=[]; state.justEvaluated=false; render(); $result.textContent='0'; $result.className='result'; }
+
+  function render(){
+    $expr.textContent = state.tokens.map(t=>t.disp).join('');
+    $expr.scrollLeft = $expr.scrollWidth;
+    live();
+  }
+
+  // ---------- evaluation ----------
+  const scope = {
+    PI: Math.PI, E: Math.E,
+    sin:x=>Math.sin(rad(x)), cos:x=>Math.cos(rad(x)), tan:x=>Math.tan(rad(x)),
+    asin:x=>deg(Math.asin(x)), acos:x=>deg(Math.acos(x)), atan:x=>deg(Math.atan(x)),
+    ln:Math.log, exp:Math.exp,
+    log:x=>Math.log10(x), tpow:x=>Math.pow(10,x),
+    sqrt:Math.sqrt, sqr:x=>x*x, cbrt:Math.cbrt,
+    fact:n=>{ if(n<0||!Number.isInteger(n)||n>170) return NaN; let r=1; for(let i=2;i<=n;i++) r*=i; return r; }
+  };
+  const rad = x => state.deg ? x*Math.PI/180 : x;
+  const deg = x => state.deg ? x*180/Math.PI : x;
+
+  function expandFactorial(s){
+    let out='';
+    for(const ch of s){
+      if(ch==='!'){
+        let j=out.length-1;
+        if(out[j]===')'){
+          let depth=0,k=j;
+          for(;k>=0;k--){ if(out[k]===')')depth++; else if(out[k]==='(')depth--; if(depth===0)break; }
+          out = out.slice(0,k)+'fact'+out.slice(k);
+        } else {
+          let k=j;
+          while(k>=0 && /[0-9.]/.test(out[k])) k--;
+          out = out.slice(0,k+1)+'fact('+out.slice(k+1)+')';
+        }
+      } else out+=ch;
+    }
+    return out;
+  }
+
+  function compile(){
+    let s = state.tokens.map(t=>t.val).join('');
+    if(!s.trim()) return null;
+    s = s.replace(/\^/g,'**');                          // power
+    s = s.replace(/(\d+\.?\d*)%/g,'($1/100)');          // percent
+    s = expandFactorial(s);                             // factorial
+    // implicit multiplication: 2π, 3(, )(, πe, 2sin(...)
+    s = s.replace(/(\d|\)|PI|E)\s*(\(|PI|E|sin|cos|tan|asin|acos|atan|ln|log|exp|sqrt|sqr|cbrt|tpow)/g,'$1*$2');
+    s = s.replace(/(\)|PI|E)(\d)/g,'$1*$2');            // e.g. (20)5 -> (20)*5, PI5 -> PI*5
+    const open=(s.match(/\(/g)||[]).length, close=(s.match(/\)/g)||[]).length;
+    if(open>close) s += ')'.repeat(open-close);         // auto-close: sin(30 -> sin(30)
+    return s;
+  }
+
+  function evaluate(commit){
+    const s = compile();
+    if(s==null){ if(commit){ $result.textContent='0'; $result.className='result'; } return null; }
+    try{
+      const fn = new Function(...Object.keys(scope), 'return ('+s+')');
+      let v = fn(...Object.values(scope));
+      if(typeof v!=='number' || !isFinite(v)) throw 0;
+      v = Math.abs(v)<1e-12 ? 0 : v;
+      const out = formatNum(v);
+      if(commit){
+        $result.textContent = out;
+        $result.className = 'result';
+        state.ans = v;
+        addHistory(state.tokens.map(t=>t.disp).join(''), out, state.tokens.map(t=>({...t})));
+        state.tokens = [{disp:out, val:'('+v+')'}];
+        state.justEvaluated = true;
+        $expr.textContent='';
+      }
+      return out;
+    }catch(e){
+      if(commit){ $result.textContent='Error'; $result.className='result error'; }
+      return null;
+    }
+  }
+
+  function live(){
+    const out = evaluate(false);
+    if(out!==null){ $result.textContent = out; $result.className='result'; }
+  }
+
+  function formatNum(v){
+    if(Number.isInteger(v)) return v.toString();
+    let s = parseFloat(v.toPrecision(12)).toString();
+    return s;
+  }
+
+  // ---------- history ----------
+  function addHistory(expr,res,tokens){
+    state.history.unshift({expr,res,tokens});
+    if(state.history.length>30) state.history.pop();
+    renderHistory();
+  }
+  function renderHistory(){
+    if(!state.history.length){ $history.innerHTML='<div class="empty">No history yet</div>'; return; }
+    $history.innerHTML='';
+    state.history.forEach(h=>{
+      const row=document.createElement('div');
+      row.className='row';
+
+      const expr=document.createElement('div');
+      expr.className='chip e';
+      expr.textContent=h.expr;
+      expr.title='Edit this expression';
+      expr.addEventListener('click',()=>{           // reload the full steps to edit/continue
+        state.tokens=(h.tokens||[]).map(t=>({...t}));
+        state.justEvaluated=false;
+        render();
+      });
+
+      const eq=document.createElement('div');
+      eq.className='eq'; eq.textContent='=';
+
+      const res=document.createElement('div');
+      res.className='chip r';
+      res.textContent=h.res;
+      res.title='Use this result';
+      res.addEventListener('click',()=>inputToken(h.res,'('+h.res+')'));
+
+      row.append(expr,eq,res);
+      $history.appendChild(row);
+    });
+    const clr=document.createElement('button');
+    clr.className='clear'; clr.textContent='Clear history';
+    clr.addEventListener('click',e=>{ e.stopPropagation(); state.history=[]; renderHistory(); });
+    $history.appendChild(clr);
+  }
+  function escapeHtml(s){return s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+
+  document.getElementById('histToggle').addEventListener('click',()=>{
+    $history.classList.toggle('open');
+  });
+
+  // ---------- keyboard ----------
+  const keyMap = {
+    '0':['0','0'],'1':['1','1'],'2':['2','2'],'3':['3','3'],'4':['4','4'],
+    '5':['5','5'],'6':['6','6'],'7':['7','7'],'8':['8','8'],'9':['9','9'],
+    '.':['.','.'],'+':['+','+'],'-':['−','-'],'*':['×','*'],'/':['÷','/'],
+    '(':['(','('],')':[')',')'],'^':['xʸ','^'],'!':['x!','!'],'%':['%','%'],
+  };
+  window.addEventListener('keydown',e=>{
+    if(e.key==='Enter' || e.key==='='){ e.preventDefault(); evaluate(true); return; }
+    if(e.key==='Escape'){ clearAll(); return; }
+    if(e.key==='Backspace'){ e.preventDefault(); state.tokens.pop(); render(); if(!state.tokens.length){$result.textContent='0';$result.className='result';} return; }
+    const m=keyMap[e.key];
+    if(m){ inputToken(m[0],m[1]); }
+  });
+</script>
+</body>
+</html>
